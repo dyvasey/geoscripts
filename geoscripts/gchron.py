@@ -2,10 +2,13 @@
 Module for general geochronology
 """
 import numpy as np
+from matplotlib.cbook import normalize_kwargs
 from matplotlib.patches import Ellipse
+from matplotlib.text import Text
 
 LAMBDA_U238, LAMBDA_U235 = 1.55125e-10, 9.8485e-10 # /yr
 U_238235 = 137.818 # 238U/235U ratio
+T_MIN, T_MAX = 0.01, 4600 # Age range of full concordia curve (Ma)
 
 def wetherill(t_ma):
     """
@@ -61,7 +64,8 @@ def add_ellipse(ax, x, y, sx, sy, rho, **kw):
     angle = np.degrees(np.arctan2(vecs[1, 1], vecs[0, 1]))
     ax.add_patch(Ellipse((x, y), w, h, angle=angle, **kw))
 
-def plot_concordia(ax, curve, t_min, t_max, ticks):
+def plot_concordia(ax, curve, t_min, t_max, ticks=(), annotate_ticks=False,
+                   tick_fmt="{:g} Ma", annotate_kw=None):
     """
     Plot concordia curve with optional age markers.
 
@@ -69,14 +73,33 @@ def plot_concordia(ax, curve, t_min, t_max, ticks):
         ax: Axes on which to plot
         curve: Function returning x and y ratios for given ages in Ma
             (wetherill or tera_wasserburg)
-        t_min: Minimum age of curve (Ma)
+        t_min: Minimum age of curve (Ma). Values below 0.01 are set to 0.01.
         t_max: Maximum age of curve (Ma)
         ticks: Iterable of ages (Ma) to mark with points on the curve
+        annotate_ticks: Boolean for whether to label ticks with their ages
+        tick_fmt: Format string for tick labels, filled with the age in Ma
+        annotate_kw: Dictionary of keyword arguments passed to ax.annotate,
+            which override the defaults (e.g. fontsize, color, or xytext for
+            the label offset from the tick in points)
 
     Returns:
         None
     """
-    ax.plot(*curve(np.linspace(t_min, t_max, 500)), "k", lw=1)
+    # Log spacing keeps the curve smooth at both young and old ages
+    ages = np.geomspace(max(t_min, T_MIN), t_max, 5000)
+    ax.plot(*curve(ages), "k", lw=1)
+
+    # Place labels on the convex side of the curve, away from the line
+    if curve is tera_wasserburg:
+        label_kw = dict(xytext=(4, 4), horizontalalignment="left")
+    else:
+        label_kw = dict(xytext=(-4, 4), horizontalalignment="right")
+    label_kw.update(textcoords="offset points", verticalalignment="bottom")
+    # Normalize so that aliases (e.g. ha) also override the defaults
+    label_kw.update(normalize_kwargs(annotate_kw, Text))
+
     for t in ticks:
         x, y = curve(t)
         ax.plot(x, y, "ko", ms=3)
+        if annotate_ticks:
+            ax.annotate(tick_fmt.format(t), (x, y), **label_kw)

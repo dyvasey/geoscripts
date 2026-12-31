@@ -211,11 +211,15 @@ def test_plot_concordia():
     assert len(ax.patches)==3
     assert np.allclose([e.center for e in ax.patches],np.c_[r75,r68])
 
-    # Test curve covers the grain ages with 10% padding, plus two ticks
+    # Test one curve plus two ticks, with no labels by default
     assert len(ax.lines)==3
-    x,y = ax.lines[0].get_data()
-    assert np.allclose((x[0],y[0]),gchron.wetherill(450))
-    assert np.allclose((x[-1],y[-1]),gchron.wetherill(1650))
+    assert len(ax.texts)==0
+
+    # Test limits fit the grain ages with 10% padding (plus 5% margins)
+    # rather than the full curve
+    lo,hi = gchron.wetherill(450)[0],gchron.wetherill(1650)[0]
+    pad = 0.05*(hi-lo)
+    assert np.allclose(ax.get_xlim(),(lo-pad,hi+pad))
 
     # Test default transparency
     assert all(e.get_alpha()==0.5 for e in ax.patches)
@@ -238,8 +242,24 @@ def test_plot_concordia():
         e = ax2.patches[0]
         assert np.allclose(e.center,(r86[1],r76[1]))
         assert np.allclose((e.width,e.height),(2*sx*scale,2*sy*scale))
-        x,y = ax2.lines[0].get_data()
-        assert np.allclose((x[0],y[0]),gchron.tera_wasserburg(900))
-        assert np.allclose((x[-1],y[-1]),gchron.tera_wasserburg(1100))
+
+    # Test ticks beyond the grain ages are in view and the curve still
+    # runs out of the plot at both ends, with labels passed on
+    for kind,cols in [('wetherill',('r75','ex','r68','ey')),
+                      ('tera_wasserburg',('r86','ex','r76','ey'))]:
+        fig4,ax4 = plt.subplots(1)
+        conc.plot_concordia(*cols,'rho',kind=kind,ax=ax4,ticks=[200,3000],
+                            annotate_ticks=True,tick_fmt='{:.0f}',
+                            annotate_kw={'color':'red'})
+        x0,x1 = ax4.get_xlim()
+        y0,y1 = ax4.get_ylim()
+        for t in [200,3000]:
+            x,y = getattr(gchron,kind)(t)
+            assert x0<x<x1 and y0<y<y1
+        x,y = ax4.lines[0].get_data()
+        for i in [0,-1]:
+            assert not (x0<x[i]<x1 and y0<y[i]<y1)
+        assert [t.get_text() for t in ax4.texts]==['200','3000']
+        assert all(t.get_color()=='red' for t in ax4.texts)
 
     plt.close('all')

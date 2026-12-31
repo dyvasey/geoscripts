@@ -712,12 +712,14 @@ class DZSample:
 
     def plot_concordia(self, col_x, err_x, col_y, err_y, rho, kind='wetherill',
                        ax=None, grains=None, err_lev='2sig', ticks=(), alpha=0.5,
-                       **kwargs):
+                       annotate_ticks=False, tick_fmt='{:g} Ma',
+                       annotate_kw=None, **kwargs):
         """
         Plot U-Pb ratios as 2 sigma error ellipses with concordia curve.
 
-        The curve spans the 206Pb/238U ages of the plotted grains, extended
-        by 10% at either end.
+        Axes limits fit the grains (206Pb/238U ages extended by 10% at either
+        end) and any ticks. The curve always fills the plot, including if the
+        limits are changed later.
 
         Parameters:
             col_x: Column in agedata with x ratios (207Pb/235U for Wetherill,
@@ -737,6 +739,11 @@ class DZSample:
                 always plotted at 2 sigma.
             ticks: Ages (Ma) to mark with points on the curve
             alpha: Transparency of ellipses
+            annotate_ticks: Boolean for whether to label ticks with their ages
+            tick_fmt: Format string for tick labels, filled with the age in Ma
+            annotate_kw: Dictionary of keyword arguments passed to ax.annotate
+                for tick labels (e.g. fontsize, color, or xytext for the label
+                offset from the tick in points)
             **kwargs: Keyword arguments passed to matplotlib Ellipse
 
         Returns:
@@ -761,13 +768,24 @@ class DZSample:
         for r in data.itertuples():
             gchron.add_ellipse(ax, r.x, r.y, r.sx, r.sy, r.rho, alpha=alpha, **kwargs)
 
-        # Fit the curve to the data's age range
+        # Get curve and 206Pb/238U ages
         if kind == 'tera_wasserburg':
             curve, r68 = gchron.tera_wasserburg, 1 / data['x']
         else:
             curve, r68 = gchron.wetherill, data['y']
         ages = np.log1p(r68) / gchron.LAMBDA_U238 / 1e6
-        gchron.plot_concordia(ax, curve, ages.min()*0.9, ages.max()*1.1, ticks)
+
+        # Fit axes limits to the grains and ticks
+        ticks = list(ticks)
+        fit_ages = np.array([ages.min()*0.9, ages.max()*1.1, *ticks])
+        ax.update_datalim(np.column_stack(curve(fit_ages)))
+        datalim = ax.dataLim.frozen()
+
+        # Plot the full curve, then restore limits so it does not affect them
+        gchron.plot_concordia(ax, curve, gchron.T_MIN, gchron.T_MAX, ticks,
+                              annotate_ticks=annotate_ticks, tick_fmt=tick_fmt,
+                              annotate_kw=annotate_kw)
+        ax.dataLim.set(datalim)
         ax.autoscale_view()
         return ax
             

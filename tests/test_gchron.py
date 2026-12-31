@@ -65,4 +65,26 @@ def test_plot_concordia():
         for line,t in zip(ax.lines[1:],[500,1000]):
             assert np.allclose(np.ravel(line.get_data()),curve(t))
 
+        # Test ticks are not labeled by default
+        assert len(ax.texts)==0
+
+        # Test default labels
+        fig2,ax2 = plt.subplots(1)
+        gchron.plot_concordia(ax2,curve,0,2000,ticks=[500,1000],
+                              annotate_ticks=True)
+        assert [t.get_text() for t in ax2.texts]==['500 Ma','1000 Ma']
+        assert np.allclose(ax2.texts[0].xy,curve(500))
+
+        # Test modified labels, including an alias of a default (ha)
+        fig3,ax3 = plt.subplots(1)
+        gchron.plot_concordia(ax3,curve,100,2000,ticks=[500],
+                              annotate_ticks=True,tick_fmt='{:.1f}',
+                              annotate_kw={'ha':'center','fontsize':6,
+                                           'xytext':(0,10)})
+        label = ax3.texts[0]
+        assert label.get_text()=='500.0'
+        assert label.get_ha()=='center'
+        assert label.get_fontsize()==6
+        assert label.xyann==(0,10)
+
     plt.close('all')
