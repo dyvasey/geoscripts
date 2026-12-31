@@ -711,7 +711,37 @@ class DZSample:
         return(ax)
 
     def plot_concordia(self, col_x, err_x, col_y, err_y, rho, kind='wetherill',
-                       ax=None, grains=None, err_lev='2sig', ticks=(), **kwargs):
+                       ax=None, grains=None, err_lev='2sig', ticks=(), alpha=0.5,
+                       **kwargs):
+        """
+        Plot U-Pb ratios as 2 sigma error ellipses with concordia curve.
+
+        The curve spans the 206Pb/238U ages of the plotted grains, extended
+        by 10% at either end.
+
+        Parameters:
+            col_x: Column in agedata with x ratios (207Pb/235U for Wetherill,
+                238U/206Pb for Tera-Wasserburg)
+            err_x: Column in agedata with % errors on x ratios
+            col_y: Column in agedata with y ratios (206Pb/238U for Wetherill,
+                207Pb/206Pb for Tera-Wasserburg)
+            err_y: Column in agedata with % errors on y ratios
+            rho: Column in agedata with error correlations, or single value
+                to use for all grains
+            kind: Type of concordia, 'wetherill' or 'tera_wasserburg'. Any other
+                value plots Wetherill.
+            ax: Axes on which to plot
+            grains: Index labels of agedata rows to plot. If None, plot all.
+                Rows with missing values are skipped.
+            err_lev: Level of input errors, '1sig' or '2sig'. Ellipses are
+                always plotted at 2 sigma.
+            ticks: Ages (Ma) to mark with points on the curve
+            alpha: Transparency of ellipses
+            **kwargs: Keyword arguments passed to matplotlib Ellipse
+
+        Returns:
+            ax: Axes with plot
+        """
 
         if ax is None:
             ax = plt.gca()
@@ -729,13 +759,13 @@ class DZSample:
 
         # One ellipse per grain
         for r in data.itertuples():
-            gchron.add_ellipse(ax, r.x, r.y, r.sx, r.sy, r.rho, alpha=0.5, **kwargs)
+            gchron.add_ellipse(ax, r.x, r.y, r.sx, r.sy, r.rho, alpha=alpha, **kwargs)
 
         # Fit the curve to the data's age range
-        if kind == 'wetherill':
-            curve, r68 = gchron.wetherill, data['y']
-        else:
+        if kind == 'tera_wasserburg':
             curve, r68 = gchron.tera_wasserburg, 1 / data['x']
+        else:
+            curve, r68 = gchron.wetherill, data['y']
         ages = np.log1p(r68) / gchron.LAMBDA_U238 / 1e6
         gchron.plot_concordia(ax, curve, ages.min()*0.9, ages.max()*1.1, ticks)
         ax.autoscale_view()
