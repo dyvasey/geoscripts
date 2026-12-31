@@ -10,6 +10,7 @@ from scipy.stats import norm
 
 import pytest
 
+from geoscripts import gchron
 from geoscripts.dz import dz
 
 # Create synthetic data
@@ -186,8 +187,59 @@ def test_add_spans():
 
     assert len(fig2.get_axes())==1
 
+def test_plot_concordia():
+    """Test plot_concordia method"""
 
+    # Create concordant grains with % errors, plus one incomplete grain
+    grain_ages = np.array([500,1000,1500])
+    r75,r68 = gchron.wetherill(grain_ages)
+    r86,r76 = gchron.tera_wasserburg(grain_ages)
+    df = pd.DataFrame({'r75':r75,'r68':r68,'r86':r86,'r76':r76,
+                       'ex':[2.0,3.0,4.0],'ey':[1.0,1.5,2.0],
+                       'rho':[0.5,0.7,0.9]},index=['a','b','c'])
+    df.loc['d'] = df.loc['a']
+    df.loc['d','ex'] = np.nan
+    conc = dz.DZSample(name='concordia',agedata=df)
 
-    
+    # Test default (Wetherill, 2 sigma errors)
+    fig,ax = plt.subplots(1)
+    out = conc.plot_concordia('r75','ex','r68','ey','rho',ax=ax,
+                              ticks=[500,1000])
+    assert out is ax
 
+    # Test one ellipse per complete grain, centered on the data
+    assert len(ax.patches)==3
+    assert np.allclose([e.center for e in ax.patches],np.c_[r75,r68])
 
+    # Test curve covers the grain ages with 10% padding, plus two ticks
+    assert len(ax.lines)==3
+    x,y = ax.lines[0].get_data()
+    assert np.allclose((x[0],y[0]),gchron.wetherill(450))
+    assert np.allclose((x[-1],y[-1]),gchron.wetherill(1650))
+
+    # Test default transparency
+    assert all(e.get_alpha()==0.5 for e in ax.patches)
+
+    # Test changing transparency, and that an unrecognized kind plots Wetherill
+    fig3,ax3 = plt.subplots(1)
+    conc.plot_concordia('r75','ex','r68','ey','rho',kind='other',ax=ax3,
+                        alpha=0.2)
+    assert all(e.get_alpha()==0.2 for e in ax3.patches)
+    assert np.allclose(ax3.lines[0].get_data(),ax.lines[0].get_data())
+
+    # Test Tera-Wasserburg with selected grains and a single rho. With
+    # rho = 0, full ellipse axes are twice the absolute 2 sigma errors.
+    sx,sy = r86[1]*0.03,r76[1]*0.015
+    for err_lev,scale in [('2sig',1),('1sig',2)]:
+        fig2,ax2 = plt.subplots(1)
+        conc.plot_concordia('r86','ex','r76','ey',0,kind='tera_wasserburg',
+                            ax=ax2,grains=['b'],err_lev=err_lev)
+        assert len(ax2.patches)==1
+        e = ax2.patches[0]
+        assert np.allclose(e.center,(r86[1],r76[1]))
+        assert np.allclose((e.width,e.height),(2*sx*scale,2*sy*scale))
+        x,y = ax2.lines[0].get_data()
+        assert np.allclose((x[0],y[0]),gchron.tera_wasserburg(900))
+        assert np.allclose((x[-1],y[-1]),gchron.tera_wasserburg(1100))
+
+    plt.close('all')

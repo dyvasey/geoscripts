@@ -19,6 +19,7 @@ from matplotlib import cm
 from matplotlib.transforms import Bbox, TransformedBbox
 
 from geoscripts.dz import mda
+from geoscripts import gchron
 
 def pie_autopct(pct):
     """ Function for pie chart labeling """
@@ -709,91 +710,67 @@ class DZSample:
     
         return(ax)
 
-    def plot_concordia(self,col_238,err_238,col_207,err_207,ax=None,grains='all',
-                       err_lev='2sig',mda=False,inverted_ratios=False,percent_error=True):
-
+    def plot_concordia(self, col_x, err_x, col_y, err_y, rho, kind='wetherill',
+                       ax=None, grains=None, err_lev='2sig', ticks=(), alpha=0.5,
+                       **kwargs):
         """
-        Errors handled incorrectly. Function currently not useable.
+        Plot U-Pb ratios as 2 sigma error ellipses with concordia curve.
+
+        The curve spans the 206Pb/238U ages of the plotted grains, extended
+        by 10% at either end.
+
+        Parameters:
+            col_x: Column in agedata with x ratios (207Pb/235U for Wetherill,
+                238U/206Pb for Tera-Wasserburg)
+            err_x: Column in agedata with % errors on x ratios
+            col_y: Column in agedata with y ratios (206Pb/238U for Wetherill,
+                207Pb/206Pb for Tera-Wasserburg)
+            err_y: Column in agedata with % errors on y ratios
+            rho: Column in agedata with error correlations, or single value
+                to use for all grains
+            kind: Type of concordia, 'wetherill' or 'tera_wasserburg'. Any other
+                value plots Wetherill.
+            ax: Axes on which to plot
+            grains: Index labels of agedata rows to plot. If None, plot all.
+                Rows with missing values are skipped.
+            err_lev: Level of input errors, '1sig' or '2sig'. Ellipses are
+                always plotted at 2 sigma.
+            ticks: Ages (Ma) to mark with points on the curve
+            alpha: Transparency of ellipses
+            **kwargs: Keyword arguments passed to matplotlib Ellipse
+
+        Returns:
+            ax: Axes with plot
         """
 
         if ax is None:
-            ax=plt.gca()
-        
-        # Plot concordia line
-        ages_phan1 = np.arange(0,300,50)[1:]
-        ages_phan2 = np.arange(300,1500,200)
-        ages_prec = np.arange(1500,4000,500)
-        ages_all = np.hstack([ages_phan1,ages_phan2,ages_prec])
+            ax = plt.gca()
 
-        ages_curve = np.arange(0,4000,10)[1:]
-        
-        ratios = age2ratios(ages_all)
-        ratios_curve = age2ratios(ages_curve)
+        # Select grains by index label and drop incomplete rows
+        df = self.agedata if grains is None else self.agedata.loc[grains]
+        data = pd.DataFrame({'x': df[col_x], 'sx': df[err_x],
+                            'y': df[col_y], 'sy': df[err_y],
+                            'rho': df[rho] if isinstance(rho, str) else rho}).dropna()
 
-        ax.plot(ratios_curve[0],ratios_curve[1],color='red')
-        ax.scatter(ratios[0],ratios[1],color='red')
+        # Convert % errors to absolute 2 sigma, which add_ellipse expects
+        to_2sig = 1 if err_lev == '2sig' else 2
+        data['sx'] *= data['x'] / 100 * to_2sig
+        data['sy'] *= data['y'] / 100 * to_2sig
 
-        for k,v in enumerate(ages_all):
-            ax.annotate(v,(ratios[0][k],ratios[1][k]))
+        # One ellipse per grain
+        for r in data.itertuples():
+            gchron.add_ellipse(ax, r.x, r.y, r.sx, r.sy, r.rho, alpha=alpha, **kwargs)
 
-        # Plot data
-        if mda:
-            grain_min = np.min(self.mda_ages.index)
-            grain_max = np.max(self.mda_ages.index)
-
-        elif grains=='all':
-            grain_min = 0
-            grain_max = len(self.agedata[col_238])
-
+        # Fit the curve to the data's age range
+        if kind == 'tera_wasserburg':
+            curve, r68 = gchron.tera_wasserburg, 1 / data['x']
         else:
-            grain_min = np.min(grains)
-            grain_max = np.max(grains)
-
-        org_data = pd.concat([self.agedata[col_238],self.agedata[err_238],
-                               self.agedata[col_207],self.agedata[err_207]],axis=1)
-
-        org_data.columns = ['U238Pb206','err238206','Pb207Pb206','err207206']
-
-        if inverted_ratios:
-            org_data['U238Pb206'] = 1/org_data['U238Pb206']
-            org_data['Pb207Pb206'] = 1/org_data['Pb207Pb206']
-        
-        # Convert percentage errors to absolute
-        if percent_error:
-            org_data['err238206'] = (org_data['err238206']/100)*org_data['U238Pb206'] 
-            org_data['err207206'] = (org_data['err207206']/100)*org_data['Pb207Pb206'] 
-
-        data_sorted = org_data.sort_values(by=['U238Pb206'],ascending=False,
-                                           ignore_index=True)
-
-        self.U238Pb206 = data_sorted.loc[grain_min:grain_max,'U238Pb206']
-        self.Pb207Pb206 = data_sorted.loc[grain_min:grain_max,'Pb207Pb206']
-
-        if err_lev=='2sig':
-            self.err238206 = data_sorted.loc[grain_min:grain_max,'err238206']
-            self.err207206 = data_sorted.loc[grain_min:grain_max,'err207206']
-
-        elif err_lev=='1sig':
-            self.err238206 = data_sorted.loc[grain_min:grain_max,'err238206']*2
-            self.err207206 = data_sorted.loc.loc[grain_min:grain_max,'err207206']*2
-
-        xlims = (np.min(self.U238Pb206-self.err238206)-2,np.max(self.U238Pb206+self.err238206)+2)
-        ylims = (np.min(self.Pb207Pb206-self.err207206)-0.01,np.max(self.Pb207Pb206+self.err207206)+0.01)
-
-        ax.set_xlim(0,xlims[1])
-        ax.set_ylim(0.045,ylims[1])
-
-        for k,v in enumerate(self.U238Pb206):
-            e = Ellipse((self.U238Pb206.iloc[k],self.Pb207Pb206.iloc[k]),
-                        width=self.err238206.iloc[k]*2,
-                        height=self.err207206.iloc[k]*2,
-                        linewidth=1,edgecolor='black',
-                        alpha=0.5)
-        
-            ax.add_patch(e)
-
-        return(ax)
-
+            curve, r68 = gchron.wetherill, data['y']
+        ages = np.log1p(r68) / gchron.LAMBDA_U238 / 1e6
+        gchron.plot_concordia(ax, curve, ages.min()*0.9, ages.max()*1.1, ticks)
+        ax.autoscale_view()
+        return ax
+            
     def map_location(self,ax=None,crs=ccrs.PlateCarree(),**kwargs):
         """
         Add sample location to map with Cartopy.
