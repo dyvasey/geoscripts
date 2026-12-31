@@ -75,6 +75,12 @@ def test_plot_concordia():
         assert [t.get_text() for t in ax2.texts]==['500 Ma','1000 Ma']
         assert np.allclose(ax2.texts[0].xy,curve(500))
 
+        # Test default placement is below right of ticks for Wetherill and
+        # above right for Tera-Wasserburg
+        expected = 'top' if curve is gchron.wetherill else 'bottom'
+        assert ax2.texts[0].get_ha()=='left'
+        assert ax2.texts[0].get_va()==expected
+
         # Test modified labels, including an alias of a default (ha)
         fig3,ax3 = plt.subplots(1)
         gchron.plot_concordia(ax3,curve,100,2000,ticks=[500],

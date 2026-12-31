@@ -89,12 +89,13 @@ def plot_concordia(ax, curve, t_min, t_max, ticks=(), annotate_ticks=False,
     ages = np.geomspace(max(t_min, T_MIN), t_max, 5000)
     ax.plot(*curve(ages), "k", lw=1)
 
-    # Place labels on the convex side of the curve, away from the line
+    # Place labels to the right of the curve, away from the line: above for
+    # Tera-Wasserburg (falling curve) and below for Wetherill (rising curve)
     if curve is tera_wasserburg:
-        label_kw = dict(xytext=(4, 4), horizontalalignment="left")
+        label_kw = dict(xytext=(4, 4), verticalalignment="bottom")
     else:
-        label_kw = dict(xytext=(-4, 4), horizontalalignment="right")
-    label_kw.update(textcoords="offset points", verticalalignment="bottom")
+        label_kw = dict(xytext=(2, -2), verticalalignment="top")
+    label_kw.update(textcoords="offset points", horizontalalignment="left")
     # Normalize so that aliases (e.g. ha) also override the defaults
     label_kw.update(normalize_kwargs(annotate_kw, Text))
 
