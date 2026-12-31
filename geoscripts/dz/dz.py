@@ -16,6 +16,7 @@ import statsmodels.api as sm
 from matplotlib.colors import cnames,to_rgb
 from matplotlib.patches import Ellipse
 from matplotlib import cm
+from matplotlib.transforms import Bbox, TransformedBbox
 
 from geoscripts.dz import mda
 
@@ -132,9 +133,9 @@ class DZSample:
         
         return(self.bestage)
     
-    def kde(self,ax=None,log_scale=True,add_n=True,xaxis=True,rug=True,
-            method=None,ticks=[100,200,300,400,500,1000,2000,3000],
-            spans=None,span_colors=None,span_kwargs={},add_pie=False,
+    def kde(self,ax=None,log_scale=True,add_n=True,xaxis=True,rug=True,bandwidth=None,
+            method=None,ticks=[100,200,300,400,500,1000,2000,3000],hue=None,
+            palette=None,spans=None,span_colors=None,span_kwargs={},add_pie=False,
             pie_colors=None,pie_kwargs={},**kwargs):
         """
         Plot KDE via Seaborn using best age.
@@ -144,23 +145,64 @@ class DZSample:
             log_scale: Whether to plot age on logarithmic scale
             add_n: Whether to add number of analyses to plot
             xaxis: Whether to show x axis labels
-            rug: Whether to add ticks to bottom of plot
+            rug: Whether to add ticks to bottom of plot. Ticks are drawn
+                just below the axis and clipped to its x range.
+            bandwidth: Fixed kernel standard deviation, the same for every
+                hue group. Units are log10(Ma) if log_scale=True, otherwise
+                Ma. Overrides method and sets bw_adjust=1.
             method: Bandwidth method passed to Seaborn as bw_method
-                (default None uses Scott's rule)
-        
+                (default None uses Scott's rule). Ignored if bandwidth is set.
+            ticks: Ages (Ma) at which to place x axis ticks
+            hue: Column in agedata used to split KDE into groups (e.g.,
+                'Origin' from classify_uth)
+            palette: Colors for each hue group, passed to Seaborn (only used
+                with hue)
+            spans: List of tuples of ages to shade on KDE
+            span_colors: Colors for spans
+            span_kwargs: Dictionary of keyword arguments for add_spans
+            add_pie: Whether to add pie chart of spans to KDE
+            pie_colors: Colors for pie chart (defaults to span_colors)
+            pie_kwargs: Dictionary of keyword arguments for add_pie
+            **kwargs: Additional keyword arguments for Seaborn kdeplot
+
         Returns:
             ax: Axes which KDE plotted
         """
         if ax == None:
             ax = plt.gca()
-        
-        sns.kdeplot(self.bestage,log_scale=log_scale,label=self.name,
-                    ax=ax,fill=True,color=self.color,gridsize=1000,
-                    bw_method=method,**kwargs)
-        if rug == True:
-            sns.rugplot(self.bestage,ax=ax,height=-0.03,clip_on=False,
-                        color=self.color,expand_margins=False,
-                        linewidth=1)
+
+        if bandwidth is not None:
+            # Calculate method to pass to seaborn by taking fixed bandwidth over
+            # standard deviation of the data.
+            method = lambda k: bandwidth / np.std(k.dataset, ddof=1)
+            # Override bw_adjust so bandwidth is correct
+            kwargs['bw_adjust'] = 1
+
+        if hue is not None:
+            df = pd.DataFrame({'Best Age': self.bestage, 
+                               hue: self.agedata.loc[self.bestage.index, hue]})
+            sns.kdeplot(data=df,x='Best Age',hue=hue,log_scale=log_scale,
+                        ax=ax,fill=True,gridsize=1000,palette=palette,
+                        bw_method=method,**kwargs)
+            if rug:
+                n_before = len(ax.collections)
+                sns.rugplot(data=df,x='Best Age',hue=hue,ax=ax,height=-0.03,
+                            expand_margins=False,palette=palette,
+                            linewidth=1)
+                for c in ax.collections[n_before:]:
+                    c.set_clip_box(TransformedBbox(Bbox([[0, -0.1], [1, 1]]), ax.transAxes))
+            
+        else:
+            sns.kdeplot(self.bestage,log_scale=log_scale,label=self.name,
+                                    ax=ax,fill=True,color=self.color,gridsize=1000,
+                                    palette=palette,bw_method=method,**kwargs)
+            if rug:
+                n_before = len(ax.collections)
+                sns.rugplot(self.bestage,ax=ax,height=-0.03,
+                            color=self.color,expand_margins=False,
+                            palette=palette,linewidth=1)
+                for c in ax.collections[n_before:]:
+                    c.set_clip_box(TransformedBbox(Bbox([[0, -0.1], [1, 1]]), ax.transAxes))
         
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
@@ -169,6 +211,7 @@ class DZSample:
         
         ax.set_xticks(ticks)
         ax.set_xticklabels(ticks)
+        ax.minorticks_off()
         
         if add_n == True:
             text = 'n = ' + str(self.bestage.count())
@@ -371,7 +414,7 @@ class DZSample:
         ax.text(0.7,0.55,'CHUR',transform=ax.transAxes,fontsize=8)
 
         ax.set_xlabel('Age (Ma)')
-        ax.set_ylabel('$\epsilon Hf_i$')
+        ax.set_ylabel(r'$\epsilon Hf_i$')
 
         if include_ages==True:
             self.plot_agehf(hf_col,ax=ax,facecolors=marker_color,edgecolors='black',label=self.name,s=4,
@@ -776,6 +819,12 @@ class DZSample:
                    label=self.name,color=self.color,**kwargs)
         
         return(ax)
+
+    def classify_uth(self, uth_col, cutoff=10, col='Origin'):
+        """Label analyses as igneous or metamorphic by U/Th"""
+        self.agedata[col] = np.where(self.agedata[uth_col] > cutoff, 'Metamorphic',
+                                     'Igneous')
+        return
     
     def export_ages(self,filename=None):
         """
@@ -923,6 +972,29 @@ def age2ratios(age,lambda238=1.55125e-10,lambda235=9.8485e-10):
 
     return(ratio238206,ratio207206)
 
+def error_bandwidth(samples, log_scale=True):
+    """
+    Calculate bandwidth equal to median 2 sigma analytical uncertainty.
+    """
+
+    if isinstance(samples, DZSample):
+        samples = [samples]
+
+    errors = []
+    for smp in samples:
+        err = smp.besterror
+        if smp.error_level == '1sig':
+            err = err * 2
+        if log_scale:
+            err = err / smp.bestage
+        errors.append(err)
+
+    median = pd.concat(errors).median()
+
+    if log_scale:
+        return median / np.log(10)
+
+    return median
 
             
 
