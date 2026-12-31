@@ -18,10 +18,10 @@ def tera_wasserburg(t_ma):
     return 1 / y68, x75 / (y68 * U_238235)               # 238/206, 207/206
 
 def add_ellipse(ax, x, y, sx, sy, rho, **kw):
-    """sx, sy are 1-sigma absolute; draws the 2-sigma confidence ellipse."""
+    """sx, sy are 2-sigma absolute; draws the 2-sigma ellipse."""
     cov = np.array([[sx**2, rho*sx*sy], [rho*sx*sy, sy**2]])
     vals, vecs = np.linalg.eigh(cov)
-    w, h = 2 * 2 * np.sqrt(vals[::-1])
+    w, h = 2 * np.sqrt(vals[::-1])
     angle = np.degrees(np.arctan2(vecs[1, 1], vecs[0, 1]))
     ax.add_patch(Ellipse((x, y), w, h, angle=angle, **kw))
 
