@@ -427,10 +427,12 @@ def viscosity_profile(A,A_df,n,d,m,E,E_df,V,V_df,thicknesses=[20,20,60],
         t_slice = tt[boundaries[x]:boundaries[x+1]]
         # Calculate viscosities for each slice
         disl_layers[x] = visc_dislocation(A=A[x],n=n[x],E=E[x],P=p_slice,
-                                          V=V[x],T=t_slice)
+                                          V=V[x],T=t_slice,
+                                          strain_rate=strain_rate,R=R)
         
         diff_layers[x] = visc_diffusion(A=A_df[x],m=m[x],d=d,E=E_df[x],P=p_slice,
-                                        V=V_df[x],T=t_slice)
+                                        V=V_df[x],T=t_slice,
+                                        strain_rate=strain_rate,R=R)
          
     
     # Recombine slices into single arrays
